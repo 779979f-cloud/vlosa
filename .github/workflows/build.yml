@@ -1,0 +1,139 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: بناء تطبيق أندرويد (لا يتوقف عند الخطأ)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+
+    steps:
+      - name: تحميل الكود
+        uses: actions/checkout@v4
+
+      - name: إعداد بايثون
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: تثبيت الحزم النظامية المطلوبة للبناء
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip \
+            autoconf automake libtool pkg-config zlib1g-dev \
+            libncurses5-dev libncursesw5-dev libtinfo5 cmake \
+            libffi-dev libssl-dev ccache
+
+      - name: تثبيت buildozer و cython
+        run: |
+          python -m pip install --upgrade pip
+          pip install buildozer "cython==0.29.36"
+
+      - name: ضغط المشروع كاملاً (المصدر الأصلي)
+        run: zip -r project-source.zip . -x ".git/*" "bin/*" ".buildozer/*" "*.log"
+
+      - name: تخزين مؤقت لمجلد buildozer (تسريع البنيات القادمة)
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildozer
+          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          restore-keys: |
+            buildozer-${{ runner.os }}-
+
+      # ⚠️ هذه الخطوة لا توقف سير العمل عند الفشل أبداً
+      - name: بناء ملف APK
+        id: build_apk
+        continue-on-error: true
+        timeout-minutes: 240
+        run: |
+          yes | buildozer -v android debug 2>&1 | tee build.log
+          echo "buildozer_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
+
+      # مستخلص دقيق للأخطاء - يعمل دائماً حتى لو فشل البناء
+      - name: استخراج مستخلص الأخطاء بدقة
+        if: always()
+        run: |
+          touch build.log
+          {
+            echo "=================================================="
+            echo "ملخص نتائج البناء - $(date)"
+            echo "=================================================="
+          } > errors_summary.txt
+
+          if ls bin/*.apk >/dev/null 2>&1; then
+            {
+              echo ""
+              echo "✅ النتيجة: نجح البناء"
+              echo "ملفات APK المنتجة:"
+              ls -lh bin/*.apk
+            } >> errors_summary.txt
+          else
+            {
+              echo ""
+              echo "❌ النتيجة: فشل إنتاج ملف APK"
+            } >> errors_summary.txt
+          fi
+
+          {
+            echo ""
+            echo "========== الأخطاء الدقيقة من سجل البناء =========="
+          } >> errors_summary.txt
+
+          grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|stderr" build.log | tail -n 150 >> errors_summary.txt || true
+
+          if ! grep -qiE "error|exception|failed|fatal" errors_summary.txt; then
+            echo "لم يتم العثور على أخطاء واضحة في السجل." >> errors_summary.txt
+          fi
+
+          tail -n 3000 build.log > build_tail.txt || true
+          cat errors_summary.txt
+
+      - name: عرض الملخص في صفحة تشغيل GitHub
+        if: always()
+        run: |
+          {
+            echo "## 📋 ملخص نتائج البناء التلقائي"
+            echo ""
+            cat errors_summary.txt
+            echo ""
+            echo "📥 حمّل المرفقات (Artifacts) بالأسفل للحصول على APK أو سجل الأخطاء الكامل."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: رفع ملف APK (إن وُجد)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShopManager-APK
+          path: bin/*.apk
+          if-no-files-found: ignore
+
+      - name: رفع سجلات البناء ومستخلص الأخطاء
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-and-errors
+          path: |
+            build.log
+            build_tail.txt
+            errors_summary.txt
+
+      - name: رفع المشروع مضغوطاً كاملاً
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-source
+          path: project-source.zip
+
+      - name: تحديد حالة المهمة في النهاية
+        if: always()
+        run: |
+          if ls bin/*.apk >/dev/null 2>&1; then
+            echo "🎉 تم بناء APK بنجاح."
+          else
+            echo "⚠️ انتهت العملية. راجع مستخلص الأخطاء في artifact: build-logs-and-errors"
+            exit 0
+          fi
