@@ -30,6 +30,12 @@ android.api = 33
 # (int) Minimum API your APK will support (أندرويد 5 فما فوق)
 android.minapi = 21
 
+# (str) Android build tools version
+android.buildtools = 33.0.2
+
+# (str) Recommended NDK version by p4a
+android.ndk = 28c
+
 # (list) Android architectures - arm64-v8a + armeabi-v7a = يعمل على أغلب أجهزة
 # سامسونج وشاومي وموتورولا وهواوي وجميع الأجهزة الحديثة والقديمة
 android.archs = arm64-v8a,armeabi-v7a
