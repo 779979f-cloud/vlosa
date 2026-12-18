@@ -62,7 +62,7 @@ jobs:
         continue-on-error: true
         run: |
           {
-            export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+            export JAVA_HOME="${JAVA_HOME:-/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64}"
             export PATH="$JAVA_HOME/bin:$PATH"
             java -version
 
@@ -74,10 +74,16 @@ jobs:
               unzip -q /tmp/cmdlinetools.zip -d "$SDK_ROOT/cmdline-tools"
               mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
             fi
+
             yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
               "platform-tools" \
               "platforms;android-33" \
               "build-tools;33.0.2"
+
+            # توافق المسار القديم الذي يبحث عنه Buildozer
+            mkdir -p "$SDK_ROOT/tools"
+            cp -rn "$SDK_ROOT/cmdline-tools/latest/"* "$SDK_ROOT/tools/" 2>/dev/null || true
+            ls -la "$SDK_ROOT/tools/bin/sdkmanager"
           } 2>&1 | tee -a sdk.log
           echo "sdk_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
 
@@ -86,7 +92,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 210
         run: |
-          export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          export JAVA_HOME="${JAVA_HOME:-/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64}"
+          export ANDROIDSDK="$HOME/.buildozer/android/platform/android-sdk"
+          export ANDROID_HOME="$ANDROIDSDK"
+          export ANDROID_SDK_ROOT="$ANDROIDSDK"
           export PATH="$JAVA_HOME/bin:$PATH"
           yes | buildozer -v android debug 2>&1 | tee build.log
           echo "buildozer_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
@@ -116,10 +125,13 @@ jobs:
             grep -nEi "error:|exception|traceback|failed|no matching distribution|command failed" pip_tools.log | sort -u || true
             echo ""
             echo "--- [3] أخطاء SDK Manager ---"
-            grep -nEi "warning: failed|error:|exception|failed to find|aidl not found|linkageerror|unsupportedclassversionerror" sdk.log | sort -u || true
+            grep -nEi "warning: failed|error:|exception|failed to find|aidl not found|linkageerror|unsupportedclassversionerror|does not exist" sdk.log | sort -u || true
             echo ""
             echo "--- [4] جميع أخطاء Buildozer / P4A / Gradle / NDK ---"
-            grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|aidl not found|warning: failed" build.log | sort -u || true
+            grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|aidl not found|warning: failed|does not exist" build.log | sort -u || true
+            echo ""
+            echo "--- [5] آخر 80 سطراً من build.log ---"
+            tail -n 80 build.log || true
           } > all_errors_report.txt
 
           cp all_errors_report.txt errors_summary.txt
