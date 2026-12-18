@@ -23,6 +23,12 @@ jobs:
         with:
           python-version: "3.10"
 
+      - name: إعداد Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: تثبيت الحزم النظامية المطلوبة للبناء
         continue-on-error: true
         run: |
@@ -48,14 +54,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-${{ runner.os }}-
+            buildozer-v2-${{ runner.os }}-
 
       - name: تهيئة Android SDK و Build-Tools المستقرة
         continue-on-error: true
         run: |
           {
+            export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            java -version
+
             SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
             mkdir -p "$SDK_ROOT/cmdline-tools"
             if [ ! -d "$SDK_ROOT/cmdline-tools/latest" ]; then
@@ -76,6 +86,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 210
         run: |
+          export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          export PATH="$JAVA_HOME/bin:$PATH"
           yes | buildozer -v android debug 2>&1 | tee build.log
           echo "buildozer_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
 
@@ -104,7 +116,7 @@ jobs:
             grep -nEi "error:|exception|traceback|failed|no matching distribution|command failed" pip_tools.log | sort -u || true
             echo ""
             echo "--- [3] أخطاء SDK Manager ---"
-            grep -nEi "warning: failed|error:|exception|failed to find|aidl not found" sdk.log | sort -u || true
+            grep -nEi "warning: failed|error:|exception|failed to find|aidl not found|linkageerror|unsupportedclassversionerror" sdk.log | sort -u || true
             echo ""
             echo "--- [4] جميع أخطاء Buildozer / P4A / Gradle / NDK ---"
             grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|aidl not found|warning: failed" build.log | sort -u || true
@@ -124,7 +136,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: رفع APK باسمه الحقيقي إلى Release (إن وُجد)
+      - name: فحص ملف APK قبل النشر
         if: always()
         continue-on-error: true
         run: |
