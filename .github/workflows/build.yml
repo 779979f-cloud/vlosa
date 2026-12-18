@@ -46,7 +46,7 @@ jobs:
         run: |
           {
             python -m pip install --upgrade pip
-            pip install buildozer "cython==0.29.36"
+            pip install "buildozer==1.5.0" "cython==0.29.36"
           } 2>&1 | tee -a pip_tools.log
           echo "pip_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
 
@@ -54,9 +54,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
-          key: buildozer-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
-          restore-keys: |
-            buildozer-v2-${{ runner.os }}-
+          key: buildozer-v3-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
       - name: تهيئة Android SDK و Build-Tools المستقرة
         continue-on-error: true
@@ -98,7 +96,7 @@ jobs:
           export ANDROID_SDK_ROOT="$ANDROIDSDK"
           export PATH="$JAVA_HOME/bin:$PATH"
           yes | buildozer -v android debug 2>&1 | tee build.log
-          echo "buildozer_exit=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
+          echo "buildozer_exit=${PIPESTATUS[1]}" >> "$GITHUB_ENV"
 
       - name: تجميع كل الأخطاء في ملف واحد
         if: always()
@@ -108,7 +106,7 @@ jobs:
           {
             echo "=================================================="
             echo "التقرير الموحد لجميع أخطاء البناء - $(date -u)"
-            echo "apt_exit=${apt_exit:-unknown} \vert{} pip_exit=${pip_exit:-unknown} | sdk_exit=${sdk_exit:-unknown} \vert{} buildozer_exit=${buildozer_exit:-unknown}"
+            echo "apt_exit=${apt_exit:-unknown} | pip_exit=${pip_exit:-unknown} | sdk_exit=${sdk_exit:-unknown} | buildozer_exit=${buildozer_exit:-unknown}"
             echo "=================================================="
             echo ""
             if ls bin/*.apk >/dev/null 2>&1; then
@@ -127,11 +125,11 @@ jobs:
             echo "--- [3] أخطاء SDK Manager ---"
             grep -nEi "warning: failed|error:|exception|failed to find|aidl not found|linkageerror|unsupportedclassversionerror|does not exist" sdk.log | sort -u || true
             echo ""
-            echo "--- [4] جميع أخطاء Buildozer / P4A / Gradle / NDK ---"
-            grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|aidl not found|warning: failed|does not exist" build.log | sort -u || true
+            echo "--- [4] أخطاء Buildozer / P4A / Gradle / NDK (بدون الأسطر الطويلة) ---"
+            grep -nEi "error:|error |exception|traceback|failed|no such file|cannot find|fatal|command failed|build failed|aidl not found|warning: failed|does not exist" build.log | cut -c1-300 | sort -u | head -n 300 || true
             echo ""
             echo "--- [5] آخر 80 سطراً من build.log ---"
-            tail -n 80 build.log || true
+            tail -n 80 build.log | cut -c1-300 || true
           } > all_errors_report.txt
 
           cp all_errors_report.txt errors_summary.txt
@@ -144,7 +142,7 @@ jobs:
           {
             echo "## 📋 التقرير الموحد للأخطاء"
             echo '```text'
-            cat all_errors_report.txt
+            head -c 60000 all_errors_report.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -169,6 +167,14 @@ jobs:
           files: bin/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: رفع APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShopManager-APK
+          path: bin/*.apk
+          if-no-files-found: ignore
 
       - name: رفع التقرير الموحد والسجلات
         if: always()
